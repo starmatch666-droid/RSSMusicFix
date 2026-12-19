@@ -3,18 +3,29 @@ using HarmonyLib;
 using UnityEngine;
 using SoundtrackEditor;
 using Player = SoundtrackEditor.SoundtrackEditor;
-[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.1.1.0")]
 
 internal sealed class FlightMusic
 {
     double climbStart=double.NaN, startAltitude, lastTime=double.NaN;
+    double lastContact=double.NaN;
     string previous;
 
     public string Select(string body, bool home, bool landed, double altitude,
-        double vertical, double speed, bool orbiting, double now)
+        double vertical, double speed, bool orbiting, double now, bool eva, double clearance)
     {
-        if(now<lastTime) previous=null;
+        if(now<lastTime) { previous=null; lastContact=double.NaN; }
         lastTime=now;
+        // EVA footsteps briefly lose ground contact. Use terrain clearance, not datum altitude.
+        if(eva && !orbiting && (body=="Moon" || body=="Mun"))
+        {
+            if(landed) lastContact=now;
+            else if(now-lastContact<=3 ||
+                (clearance>=0 && speed<10 && (clearance<=2 ||
+                 (previous=="Moon surface" && clearance<=10))))
+                landed=true;
+        }
+        else lastContact=double.NaN;
         bool locked=previous=="Moon landing" ||
             (previous!=null && previous.StartsWith("Earth Reentry "));
         if(!locked || landed || orbiting || vertical<=0) climbStart=double.NaN;
@@ -99,7 +110,7 @@ public sealed class RSSMusicFix : MonoBehaviour
         if(v.situation==Vessel.Situations.PRELAUNCH) return null;
         string wanted=music.Select(v.mainBody.name,v.mainBody.isHomeWorld,v.LandedOrSplashed,
             v.altitude,v.verticalSpeed,v.srfSpeed,v.situation==Vessel.Situations.ORBITING,
-            Planetarium.GetUniversalTime());
+            Planetarium.GetUniversalTime(),v.isEVA,v.isEVA ? v.radarAltitude : -1);
         if(wanted!=null)
             foreach(Playlist p in player.Playlists)
                 if(p.name==wanted && p.enabled && p.tracks.Count>0) return p;
